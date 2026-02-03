@@ -551,8 +551,8 @@
                                 <input type="range" class="slider" id="redSlider" min="0" max="255" value="255">
                                 <span class="slider-value" id="redValue">255</span>
                             </div>
-                            <div class="slider-group" style="display: none;">
-                                <label>G</label>
+                            <div class="slider-group" id="greenSliderGroup">
+                                <label>Green</label>
                                 <input type="range" class="slider" id="greenSlider" min="0" max="255" value="0">
                                 <span class="slider-value" id="greenValue">0</span>
                             </div>
@@ -624,6 +624,9 @@
     </div>
 
     <script>
+        // Configuration
+        const ENABLE_GREEN_COLOR = true; // Set to false to hide green slider
+        
         // Global state
         let currentDevice = null;
         let refreshInterval = null;
@@ -744,6 +747,11 @@
             currentDevice = { ip, ...deviceData };
             document.getElementById('selectedDeviceName').textContent = `Device: ${ip}`;
             
+            // Add IP to URL query parameters
+            const url = new URL(window.location);
+            url.searchParams.set('ip', ip);
+            window.history.pushState({}, '', url);
+            
             // Switch to control screen
             document.getElementById('discoveryScreen').classList.remove('active');
             document.getElementById('controlScreen').classList.add('active');
@@ -793,11 +801,11 @@
             }
             
             const red = parseInt(document.getElementById('redSlider').value);
-            const green = 0; // Green disabled - hardware issue
+            const green = ENABLE_GREEN_COLOR ? parseInt(document.getElementById('greenSlider').value) : 0;
             const blue = parseInt(document.getElementById('blueSlider').value);
             
             // Update preview immediately for responsive UI
-            if (red === 0 && blue === 0) {
+            if (red === 0 && green === 0 && blue === 0) {
                 document.getElementById('colorPreview').style.background = 'white';
             } else {
                 document.getElementById('colorPreview').style.background = `rgb(${red}, ${green}, ${blue})`;
@@ -892,24 +900,29 @@
                         powerBtn.classList.add('off');
                     }
                     
-                    // Update RGB sliders (Green disabled due to hardware issue)
+                    // Update RGB sliders
                     if (bulbState.r !== undefined) {
                         document.getElementById('redSlider').value = bulbState.r;
                         document.getElementById('redValue').textContent = bulbState.r;
+                    }
+                    if (bulbState.g !== undefined && ENABLE_GREEN_COLOR) {
+                        document.getElementById('greenSlider').value = bulbState.g;
+                        document.getElementById('greenValue').textContent = bulbState.g;
                     }
                     if (bulbState.b !== undefined) {
                         document.getElementById('blueSlider').value = bulbState.b;
                         document.getElementById('blueValue').textContent = bulbState.b;
                     }
                     
-                    // Update color preview (Green fixed at 0)
+                    // Update color preview
                     if (bulbState.r !== undefined && bulbState.b !== undefined) {
+                        const greenValue = (bulbState.g !== undefined && ENABLE_GREEN_COLOR) ? bulbState.g : 0;
                         // Handle special case: when all colors are 0, bulb shows white instead of black
-                        if (bulbState.r === 0 && bulbState.b === 0) {
+                        if (bulbState.r === 0 && greenValue === 0 && bulbState.b === 0) {
                             document.getElementById('colorPreview').style.background = 'white';
                         } else {
                             document.getElementById('colorPreview').style.background = 
-                                `rgb(${bulbState.r}, 0, ${bulbState.b})`;
+                                `rgb(${bulbState.r}, ${greenValue}, ${bulbState.b})`;
                         }
                     }
                     
@@ -973,6 +986,11 @@
             stopStatusRefresh();
             currentDevice = null;
             
+            // Clear IP from URL query parameters
+            const url = new URL(window.location);
+            url.searchParams.delete('ip');
+            window.history.pushState({}, '', url);
+            
             // Switch back to discovery screen
             document.getElementById('controlScreen').classList.remove('active');
             document.getElementById('discoveryScreen').classList.add('active');
@@ -980,10 +998,46 @@
             showStatus('Exited control mode', 'info');
         }
 
+        // Check URL for device IP and auto-connect
+        async function checkUrlForDevice() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const ip = urlParams.get('ip');
+            
+            if (ip) {
+                // IP found in URL, try to connect to it
+                showStatus(`Connecting to ${ip}...`, 'info');
+                
+                // Create a minimal device object with the IP
+                const deviceData = { ip: ip, mac_address: 'Unknown', device_id: 'Unknown', firmware_version: 'Unknown' };
+                
+                // Try to get device status to verify it's reachable
+                currentDevice = deviceData;
+                document.getElementById('selectedDeviceName').textContent = `Device: ${ip}`;
+                
+                // Switch to control screen
+                document.getElementById('discoveryScreen').classList.remove('active');
+                document.getElementById('controlScreen').classList.add('active');
+                
+                // Start status refresh
+                startStatusRefresh();
+                
+                showStatus('Device connected from URL', 'success');
+                return true;
+            }
+            return false;
+        }
+        
         // Event listeners
-        document.addEventListener('DOMContentLoaded', function() {
+        document.addEventListener('DOMContentLoaded', async function() {
+            // Show/hide green slider based on configuration
+            const greenSliderGroup = document.getElementById('greenSliderGroup');
+            if (!ENABLE_GREEN_COLOR) {
+                greenSliderGroup.style.display = 'none';
+            }
+            
             // RGB sliders
-            ['red', 'blue'].forEach(color => {
+            const colors = ENABLE_GREEN_COLOR ? ['red', 'green', 'blue'] : ['red', 'blue'];
+            colors.forEach(color => {
                 const slider = document.getElementById(`${color}Slider`);
                 const value = document.getElementById(`${color}Value`);
                 
@@ -1011,8 +1065,11 @@
                 setTemperature(parseInt(this.value));
             });
             
-            // Auto-start quick scan
-            setTimeout(startScan, 1000);
+            // Check if device IP is in URL, otherwise auto-start scan
+            const deviceFromUrl = await checkUrlForDevice();
+            if (!deviceFromUrl) {
+                setTimeout(startScan, 1000);
+            }
         });
     </script>
 </body>
